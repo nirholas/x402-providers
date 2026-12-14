@@ -507,7 +507,7 @@ export function globMatch(pattern, text) {
 	const t = String(text).toLowerCase();
 	const star = p.indexOf('*');
 	if (star === -1) return p === t;
-	if (star === p.length - 1 && p.indexOf('*') === star) return t.startsWith(p.slice(0, -1));
+	if (star === p.length - 1) return t.startsWith(p.slice(0, -1));
 	return globScan(p, t);
 }
 
