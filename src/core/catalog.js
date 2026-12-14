@@ -2,7 +2,7 @@
 //
 // Shared verbatim by github.com/nirholas/x402-bazaar, x402-providers and x402-arbitrage
 // (extracted from three.ws, Apache-2.0). Zero dependencies: it only needs `fetch`, so it
-// runs the same in Node 20+, Cloudflare Workers, Deno, Bun and the browser.
+// uses only web-standard APIs (fetch, URL, AbortController): Node 22+, Cloudflare Workers.
 //
 // Discovery talks directly to each facilitator's `GET /discovery/resources` and accepts
 // both wire versions of the x402 Bazaar extension:
@@ -24,7 +24,8 @@ export function facilitatorsFromEnv(env = {}) {
 	const list = csv
 		.split(',')
 		.map((s) => s.trim().replace(/\/+$/, ''))
-		.filter((s) => /^https:\/\/[^\s/]+/i.test(s));
+		// https anywhere; plain http only on loopback (a facilitator on the same box).
+		.filter((s) => /^https:\/\/[^\s/]+/i.test(s) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(s));
 	return list.length ? [...new Set(list)] : [...KNOWN_FACILITATORS];
 }
 
@@ -157,6 +158,21 @@ const clip = (s, n) => {
 // deciding how to call a service, and dropped (with a flag) when they would bloat the
 // snapshot: a handful of listings ship multi-hundred-KB schemas.
 const SCHEMA_MAX_BYTES = 6 * 1024;
+const ATOMIC_RE = /^\d{1,78}$/;
+const MAX_ACCEPTS = 16;
+const MAX_RESOURCE = 2048;
+
+/** The resource URL if it is an absolute http(s) URL of sane length, else ''. */
+export function safeResource(raw) {
+	if (typeof raw !== 'string' || !raw || raw.length > MAX_RESOURCE) return '';
+	try {
+		const u = new URL(raw);
+		return u.protocol === 'https:' || u.protocol === 'http:' ? raw : '';
+	} catch {
+		return '';
+	}
+}
+
 function boundedSchema(value) {
 	if (value == null) return null;
 	try {
@@ -179,9 +195,10 @@ export function normalizeItem(item, facilitator) {
 	const bazaarInfo = bazaarExt?.info || item?.inputSchema || null;
 	const input = bazaarInfo?.input || bazaarInfo || null;
 	const isMcp = input?.type === 'mcp' || item.type === 'mcp';
-	const toolName = isMcp ? String(input?.toolName || item.toolName || '') : '';
-	const resource =
-		typeof item.resource === 'string' ? item.resource : item.resource?.url || primary?.resource || '';
+	const toolName = isMcp ? clip(input?.toolName || item.toolName || '', 200) : '';
+	const resource = safeResource(
+		typeof item.resource === 'string' ? item.resource : item.resource?.url || primary?.resource || '',
+	);
 	if (!resource) return null;
 
 	const resourceMeta = typeof item.resource === 'object' && item.resource ? item.resource : {};
@@ -224,22 +241,23 @@ export function normalizeItem(item, facilitator) {
 	const tags = [...new Set([category, ...rawTags].filter((t) => typeof t === 'string' && t.trim()).map((t) => clip(t, 40)))].slice(0, 10);
 
 	const norm = accepts
-		.filter((a) => a && typeof a === 'object')
+		.filter((a) => a && typeof a === 'object' && ATOMIC_RE.test(String(a.amount ?? a.maxAmountRequired ?? '0')))
+		.slice(0, MAX_ACCEPTS)
 		.map((a) => {
-			const network = normalizeNetwork(a.network);
+			const network = clip(normalizeNetwork(typeof a.network === 'string' ? a.network : ''), 80);
 			const amountAtomic = String(a.amount ?? a.maxAmountRequired ?? '0');
 			const info = assetInfo(a.asset);
 			return {
-				scheme: a.scheme || 'exact',
+				scheme: clip(typeof a.scheme === 'string' && a.scheme ? a.scheme : 'exact', 40),
 				network,
-				asset: a.asset || '',
+				asset: clip(typeof a.asset === 'string' ? a.asset : '', 128),
 				symbol: info.symbol,
 				decimals: info.decimals,
 				amountAtomic,
 				usdAtomic: toUsdAtomic(amountAtomic, info),
 				priceLabel: info.symbol ? formatAmount(amountAtomic, info) : `${amountAtomic} atomic units`,
-				payTo: a.payTo || '',
-				maxTimeoutSeconds: a.maxTimeoutSeconds ?? null,
+				payTo: clip(typeof a.payTo === 'string' ? a.payTo : '', 128),
+				maxTimeoutSeconds: Number.isFinite(a.maxTimeoutSeconds) ? a.maxTimeoutSeconds : null,
 				family: networkFamily(network),
 			};
 		});
@@ -259,7 +277,7 @@ export function normalizeItem(item, facilitator) {
 		description: clip(description, 600),
 		iconUrl: /^https:\/\//i.test(iconUrl) ? iconUrl : '',
 		tags,
-		method: String(method).toUpperCase(),
+		method: clip(method, 16).toUpperCase(),
 		accepts: norm,
 		// Cheapest price across accepts in a known USD stablecoin, as 6-decimal atomic
 		// units (10000 = $0.01). Null when no accept is in a USD stablecoin we know.
@@ -267,10 +285,10 @@ export function normalizeItem(item, facilitator) {
 		minPriceLabel: usdPriceAtomic != null ? usd(usdPriceAtomic) : minAccept ? minAccept.priceLabel : '',
 		networks: [...new Set(norm.map((a) => a.network).filter(Boolean))],
 		families: [...new Set(norm.map((a) => a.family))],
-		extensions: item.extensions ? Object.keys(item.extensions) : [],
+		extensions: item.extensions && typeof item.extensions === 'object' ? Object.keys(item.extensions).slice(0, 20).map((k) => clip(k, 60)) : [],
 		input: boundedSchema(input),
 		output: boundedSchema(bazaarInfo?.output),
-		lastUpdated: item.lastUpdated || null,
+		lastUpdated: typeof item.lastUpdated === 'string' || typeof item.lastUpdated === 'number' ? clip(item.lastUpdated, 40) : null,
 		facilitator: fac,
 		// Every facilitator that lists this resource, with the price it quotes. Keeping
 		// the per-venue quote (instead of collapsing duplicates) is what makes cross-venue
@@ -468,11 +486,35 @@ export function filterByMaxPrice(items, atomicMax, asset = null) {
 	);
 }
 
-function patternToRegex(pattern) {
-	// `*` is the only wildcard; every other metacharacter is literal, so `network=?`
-	// matches nothing instead of throwing.
-	const escaped = String(pattern).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-	return new RegExp(`^${escaped}$`, 'i');
+/**
+ * Case-insensitive glob match where `*` is the only wildcard and every other
+ * character is literal. Linear-time two-pointer match instead of a RegExp: a
+ * pattern such as `*a*a*a…*b` compiles to nested `.*` groups that backtrack
+ * combinatorially, and the pattern comes straight from callers.
+ */
+export function globMatch(pattern, text) {
+	const p = String(pattern).toLowerCase();
+	const t = String(text).toLowerCase();
+	let pi = 0;
+	let ti = 0;
+	let star = -1;
+	let mark = 0;
+	while (ti < t.length) {
+		if (pi < p.length && p[pi] !== '*' && p[pi] === t[ti]) {
+			pi++;
+			ti++;
+		} else if (pi < p.length && p[pi] === '*') {
+			star = pi++;
+			mark = ti;
+		} else if (star !== -1) {
+			pi = star + 1;
+			ti = ++mark;
+		} else {
+			return false;
+		}
+	}
+	while (pi < p.length && p[pi] === '*') pi++;
+	return pi === p.length;
 }
 
 export function filterByNetwork(items, pattern) {
@@ -481,8 +523,9 @@ export function filterByNetwork(items, pattern) {
 		.split(',')
 		.map((p) => p.trim())
 		.filter(Boolean)
-		.map((p) => patternToRegex(NETWORK_ALIASES[p.toLowerCase()] || p));
-	return items.filter((it) => it.networks.some((n) => patterns.some((re) => re.test(n))));
+		.slice(0, 20)
+		.map((p) => NETWORK_ALIASES[p.toLowerCase()] || p);
+	return items.filter((it) => it.networks.some((n) => patterns.some((pat) => globMatch(pat, n))));
 }
 
 export function filterByExtension(items, ext) {

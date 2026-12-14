@@ -65,6 +65,33 @@ function filtersFrom(p) {
 	};
 }
 
+// Longest accepted value per query parameter, matching the MCP tool schemas. Longer
+// values are rejected up front instead of being matched against every listing.
+const PARAM_MAX = { q: 200, query: 200, network: 120, tag: 60, host: 253, asset: 128, extension: 60, resource: 2048, toolName: 200, maxPrice: 40, sort: 20, type: 10 };
+
+export function paramError(p) {
+	for (const [k, max] of Object.entries(PARAM_MAX)) {
+		const v = p.get(k);
+		if (v != null && v.length > max) return `${k} is longer than ${max} characters`;
+	}
+	return null;
+}
+
+function clientIp(request) {
+	return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
+}
+
+/** Per-IP limit for the REST API, using the same FREE_LIMITER binding as the tool API. Fails open. */
+async function underLimit(env, request) {
+	const binding = env.REST_LIMITER || env.FREE_LIMITER;
+	if (!binding || typeof binding.limit !== 'function') return true;
+	try {
+		return (await binding.limit({ key: `rest:${clientIp(request)}` })).success !== false;
+	} catch {
+		return true;
+	}
+}
+
 const sourcesOf = (s) => ({ sources: s.sources, errors: s.errors, generatedAt: s.generatedAt });
 
 /** Handle a REST path, or return null when the path is not ours. */
@@ -75,6 +102,13 @@ export async function handleRest(request, env = {}) {
 	if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 	if (request.method !== 'GET' && request.method !== 'HEAD') return fail(405, 'method_not_allowed', 'GET only');
 	const p = url.searchParams;
+	const bad = paramError(p);
+	if (bad) return fail(400, 'bad_request', bad);
+	if (!(await underLimit(env, request))) {
+		const r = fail(429, 'rate_limited', 'Too many requests from this address; slow down or use the MCP / tool API with an API key.');
+		r.headers.set('retry-after', '60');
+		return r;
+	}
 
 	let snap;
 	try {

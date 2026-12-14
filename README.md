@@ -122,7 +122,7 @@ const { opportunities } = findArbitrage(snap.items, { minSpreadPct: 50 });
 const providers = listProviders(snap.items);
 ```
 
-Zero dependencies in `src/core`: runs in Node 20+, Cloudflare Workers, Deno, Bun and browsers.
+Zero dependencies in `src/core`: only web-standard APIs (`fetch`, `URL`, `AbortController`). Tested on Node 22+ and the Cloudflare Workers fetch handler; Deno, Bun and browsers should work but are not in CI.
 
 ## Self-host
 

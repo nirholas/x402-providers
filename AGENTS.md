@@ -13,8 +13,10 @@ Provider pages for the x402 economy: every operator's endpoints, prices, venues 
 | `src/tools.js` | Shared MCP/REST tool library (schemas, handlers, prompts, resources). |
 | `src/server.js` | This repo's server definition: which tools it exposes. |
 | `src/worker.js` | Cloudflare Worker: site + REST + MCP (/mcp) + tool API (/v1) + x402 + cron. |
-| `src/node-server.js` | Same Worker on node:http, for VMs and containers. |
-| `bin/cli.js` | npm bin: stdio MCP (default), tool CLI, `snapshot`, `serve`. |
+| `src/node-server.js` | Same Worker on node:http, for VMs and containers (1 MB body cap, security headers, JSON access log). |
+| `src/security-headers.js` | CSP and security headers; `public/_headers` is generated from it for Cloudflare. |
+| `scripts/lint.mjs` | Dependency-free lint: JS syntax, JSON validity, debugger statements, merge markers. |
+| `bin/cli.js` | npm bin: stdio MCP (default), tool CLI (`--input` JSON, `<tool> --help`), `snapshot`, `serve`, `doctor`. |
 | `public/` | The website (providers page), llms.txt, robots, sitemap, ai-plugin manifest. |
 | `plugins/x402-providers/` | Claude Code / Cursor / Codex plugin + skill. |
 | `test/` | node:test suites, offline against `test/fixtures/catalog.json` (real catalog slice). |
@@ -22,9 +24,11 @@ Provider pages for the x402 economy: every operator's endpoints, prices, venues 
 ## Commands
 
 ```sh
-npm install
-npm test                      # all suites, offline
-node bin/cli.js serve         # http://localhost:8787
+npm ci
+npm run check                 # lint + all tests (offline) + npm pack dry run
+npm test                      # tests only
+node bin/cli.js doctor        # Node version, config, facilitator reachability
+node bin/cli.js serve --log   # http://localhost:8787, JSON access log on stderr
 node bin/cli.js tools         # tool schemas
 node bin/cli.js list_providers 
 node bin/cli.js snapshot --out catalog.json
@@ -36,7 +40,11 @@ node bin/cli.js snapshot --out catalog.json
 - Numbers come from the catalog. Never invent uptime, latency or reputation.
 - USD prices only from known stablecoins (`COMMON_ASSETS` in catalog.js); other assets stay in atomic units.
 - `src/core/` and `src/tools.js` are shared verbatim across the three sibling repos: change all three.
-- Facilitators come from config, never from a request (no SSRF surface).
+- Facilitators come from config, never from a request (no SSRF surface): https, or http on loopback only.
+- Catalog data is third-party input. `normalizeItem` keeps only http(s) resources and bounds every string; pages escape everything they put in HTML and validate anything they put in a URL.
+- REST query parameters have the same length limits as the MCP schemas (`PARAM_MAX` in rest.js); add a limit when you add a parameter.
+- Every bug fix gets a regression test (`test/security.test.js` holds the hardening ones).
+- Work log and open items: `AGENT_LEDGER.md`.
 
 ## Family
 

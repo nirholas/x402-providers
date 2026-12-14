@@ -68,7 +68,7 @@
   ],
   "mcpName": "io.github.nirholas/x402-providers",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "sideEffects": false,
   "scripts": {
@@ -78,7 +78,9 @@
     "snapshot": "node bin/cli.js snapshot --out catalog.json",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "node --check bin/cli.js && node --test test/*.test.js"
+    "lint": "node scripts/lint.mjs",
+    "check": "node scripts/lint.mjs && node --test test/*.test.js && npm pack --dry-run --silent",
+    "doctor": "node bin/cli.js doctor"
   },
   "dependencies": {
     "@nirholas/agent-api-kit": "^0.3.0"

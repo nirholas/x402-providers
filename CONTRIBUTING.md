@@ -1,6 +1,6 @@
 # Contributing to x402 Providers
 
-1. `npm install` (Node 20+), then `npm test`. Tests run offline against a real-data fixture.
+1. `npm install` (Node 22+), then `npm run check` (lint, tests, pack). Tests run offline against a real-data fixture.
 2. `node bin/cli.js serve` runs the site, REST API and MCP server on http://localhost:8787.
 3. The catalog core in `src/core/` and `src/tools.js` is shared verbatim with
    [x402-bazaar](https://github.com/nirholas/x402-bazaar), [x402-providers](https://github.com/nirholas/x402-providers)
