@@ -1,0 +1,16 @@
+name: Feature request
+description: A tool, filter, route or page that would make x402 Providers more useful
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: What are you trying to do, description: The task or question, not the solution }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: What would help }
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options: [MCP tools, REST API, CLI, Website, Library, Self-hosting, Other]

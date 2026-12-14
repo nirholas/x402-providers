@@ -12,3 +12,6 @@ body:
   - type: input
     id: where
     attributes: { label: Where, description: "stdio (npx), self-hosted, Worker URL, or three.ws" }
+  - type: textarea
+    id: doctor
+    attributes: { label: doctor output, description: "Output of npx -y @nirholas/x402-providers doctor (or node bin/cli.js doctor)", render: text }

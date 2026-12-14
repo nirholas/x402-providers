@@ -172,6 +172,21 @@ async function main() {
 		};
 		process.once('SIGINT', stop);
 		process.once('SIGTERM', stop);
+		// Warm the catalog now, so the first visitor does not wait for a live sweep.
+		const { getSnapshot } = await import('../src/core/source.js');
+		const t0 = Date.now();
+		getSnapshot(process.env).then(
+			async (snap) => {
+				// Build the per-snapshot search, provider and arbitrage caches too.
+				const { searchItems } = await import('../src/core/catalog.js');
+				const { findArbitrage, listProviders } = await import('../src/core/analysis.js');
+				searchItems(snap.items, 'x');
+				listProviders(snap.items);
+				findArbitrage(snap.items);
+				console.error(`catalog ready: ${snap.items.length} listings in ${Date.now() - t0} ms`);
+			},
+			(e) => console.error(`catalog warm-up failed (requests will retry): ${e?.message || e}`),
+		);
 		return console.error(`${pkg.name} listening on http://localhost:${port}  (site /, MCP /mcp, REST /api/bazaar/*, OpenAPI /openapi.json)`);
 	}
 	const tool = server.tools.find((t) => t.name === cmd || t.name === cmd.replace(/-/g, '_'));

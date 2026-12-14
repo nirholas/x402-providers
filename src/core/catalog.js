@@ -141,12 +141,22 @@ export function usdcToAtomic(usd) {
 	return BigInt(atomic).toString();
 }
 
+// Facilitator URLs repeat on every listing; parsing them per call dominated provider
+// and arbitrage profiles at full-catalog size. Bounded so arbitrary input cannot grow it.
+const HOST_CACHE = new Map();
 export function hostOf(url) {
+	const key = String(url ?? '');
+	const hit = HOST_CACHE.get(key);
+	if (hit !== undefined) return hit;
+	let host = '';
 	try {
-		return new URL(url).host.toLowerCase();
+		host = new URL(key).host.toLowerCase();
 	} catch {
-		return '';
+		/* not a URL */
 	}
+	if (HOST_CACHE.size >= 2048) HOST_CACHE.clear();
+	HOST_CACHE.set(key, host);
+	return host;
 }
 
 const clip = (s, n) => {
@@ -495,6 +505,13 @@ export function filterByMaxPrice(items, atomicMax, asset = null) {
 export function globMatch(pattern, text) {
 	const p = String(pattern).toLowerCase();
 	const t = String(text).toLowerCase();
+	const star = p.indexOf('*');
+	if (star === -1) return p === t;
+	if (star === p.length - 1 && p.indexOf('*') === star) return t.startsWith(p.slice(0, -1));
+	return globScan(p, t);
+}
+
+function globScan(p, t) {
 	let pi = 0;
 	let ti = 0;
 	let star = -1;
@@ -565,20 +582,32 @@ export function applyFilters(items, { type, network, maxPrice, maxPriceUsdc, ass
 	return out;
 }
 
-function haystack(it) {
-	return [it.serviceName, it.description, it.resource, it.toolName, ...it.tags].filter(Boolean).join(' ').toLowerCase();
+// Lower-cased search fields per listing. Snapshot items are never mutated, so the
+// cache is keyed on object identity and is collected with the snapshot.
+const SEARCH_FIELDS = new WeakMap();
+function searchFields(it) {
+	let f = SEARCH_FIELDS.get(it);
+	if (!f) {
+		const name = (it.serviceName || '').toLowerCase();
+		const desc = (it.description || '').toLowerCase();
+		const tool = (it.toolName || '').toLowerCase();
+		const tags = it.tags.map((t) => t.toLowerCase());
+		f = { name, desc, tool, tags, hay: [name, desc, (it.resource || '').toLowerCase(), tool, ...tags].filter(Boolean).join(' ') };
+		SEARCH_FIELDS.set(it, f);
+	}
+	return f;
 }
 
 /** Every term must hit; name, tag and tool-name hits weigh more than body text. */
 export function scoreItem(it, terms) {
-	const hay = haystack(it);
+	const f = searchFields(it);
 	let score = 0;
 	for (const t of terms) {
-		if (!hay.includes(t)) return 0;
-		if (it.serviceName && it.serviceName.toLowerCase().includes(t)) score += 4;
-		if (it.tags.some((tag) => tag.toLowerCase().includes(t))) score += 3;
-		if (it.toolName && it.toolName.toLowerCase().includes(t)) score += 3;
-		if (it.description && it.description.toLowerCase().includes(t)) score += 2;
+		if (!f.hay.includes(t)) return 0;
+		if (f.name.includes(t)) score += 4;
+		if (f.tags.some((tag) => tag.includes(t))) score += 3;
+		if (f.tool.includes(t)) score += 3;
+		if (f.desc.includes(t)) score += 2;
 		score += 1;
 	}
 	return score;

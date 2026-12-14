@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Dependency-free lint: every JS file must parse (node --check), every JSON file must
-// parse, and no source file may contain a leftover debugger statement or merge marker.
+// parse, relative Markdown links must resolve, and no source file may contain a
+// leftover debugger statement or merge marker.
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -34,6 +35,14 @@ for (const f of files) {
 		const src = readFileSync(f, 'utf8');
 		if (/^\s*debugger;?\s*$/m.test(src)) fail(f, 'debugger statement');
 		if (/^(<{7}|>{7}|={7})( |$)/m.test(src)) fail(f, 'merge conflict marker');
+	} else if (/\.md$/.test(f)) {
+		// Relative links in Markdown must point at a file or folder that exists.
+		const src = readFileSync(f, 'utf8').replace(/```[\s\S]*?```/g, '');
+		for (const [, target] of src.matchAll(/\]\(([^)\s]+)\)/g)) {
+			if (/^(https?:|mailto:|#)/.test(target)) continue;
+			const path = decodeURIComponent(target.split('#')[0]);
+			if (path && !statSync(join(f, '..', path), { throwIfNoEntry: false })) fail(f, `broken link ${target}`);
+		}
 	} else if (/\.json$/.test(f) && !f.includes('/fixtures/')) {
 		try {
 			JSON.parse(readFileSync(f, 'utf8'));

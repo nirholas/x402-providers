@@ -51,14 +51,26 @@ export function tailFromUrl(url) {
  * Cluster key for "the same capability": the MCP tool name, else the first informative
  * words of the service name, else (stricter) of the URL tail. Null when unclusterable.
  */
+// Per-listing tokens (service name, URL tail): pure functions of an immutable item,
+// cached by identity. URL parsing here was the top cost at full-catalog size.
+const TOKENS = new WeakMap();
+function itemTokens(it) {
+	let t = TOKENS.get(it);
+	if (!t) {
+		const tailWords = tokenize(tailFromUrl(it.resource));
+		t = { name: tokenize(it.serviceName).slice(0, 3), tailWords, tail3: tailWords.slice(0, 3) };
+		TOKENS.set(it, t);
+	}
+	return t;
+}
+
 export function capabilityKey(it, brands = NO_BRANDS) {
 	if (it.type === 'mcp' && it.toolName) {
 		const k = normalizeWord(it.toolName);
 		return k ? `mcp:${k}` : null;
 	}
-	const name = tokenize(it.serviceName).slice(0, 3);
+	const { name, tail3: tail } = itemTokens(it);
 	if (name.length && name.join('-').length >= 3 && !brands.has(name.join('-'))) return `http:${name.join('-')}`;
-	const tail = tokenize(tailFromUrl(it.resource)).slice(0, 3);
 	if (tail.length >= 2 && tail.join('-').length >= 6) return `http:${tail.join('-')}`;
 	return null;
 }
@@ -75,18 +87,33 @@ export function brandNames(items) {
 	const tails = new Map();
 	for (const it of items) {
 		if (it.type === 'mcp') continue;
-		const n = tokenize(it.serviceName).slice(0, 3).join('-');
+		const { name, tailWords } = itemTokens(it);
+		const n = name.join('-');
 		if (!n) continue;
 		if (!tails.has(n)) tails.set(n, new Set());
-		tails.get(n).add(tokenize(tailFromUrl(it.resource)).join('-'));
+		tails.get(n).add(tailWords.join('-'));
 	}
 	return new Set([...tails].filter(([, t]) => t.size >= 3).map(([n]) => n));
 }
 
-/** A capabilityKey bound to the brand names found in `items`. */
+// One keyer per catalog array: brand detection scans the whole catalog, and every
+// request against the same snapshot would otherwise redo it.
+const KEYERS = new WeakMap();
+
+/** A capabilityKey bound to the brand names found in `items` (memoized per array). */
 export function capabilityKeyer(items) {
-	const brands = brandNames(items);
-	return (it) => capabilityKey(it, brands);
+	let keyer = KEYERS.get(items);
+	if (!keyer) {
+		const brands = brandNames(items);
+		const keys = new WeakMap();
+		keyer = (it) => {
+			let k = keys.get(it);
+			if (k === undefined) keys.set(it, (k = capabilityKey(it, brands)));
+			return k;
+		};
+		KEYERS.set(items, keyer);
+	}
+	return keyer;
 }
 
 export function capabilityLabel(key) {
@@ -172,8 +199,16 @@ export function summarizeProvider(host, items) {
 }
 
 /** Provider directory, optionally filtered by text, tag or network. */
+// Provider summaries per catalog array (pure, so safe to reuse across requests).
+const PROVIDER_ROWS = new WeakMap();
+
 export function listProviders(items, { query, tag, network, sort = 'services' } = {}) {
-	let rows = [...groupByHost(items).entries()].map(([h, list]) => summarizeProvider(h, list));
+	let all = PROVIDER_ROWS.get(items);
+	if (!all) {
+		all = [...groupByHost(items).entries()].map(([h, list]) => Object.freeze(summarizeProvider(h, list)));
+		PROVIDER_ROWS.set(items, all);
+	}
+	let rows = [...all];
 	if (query) {
 		const q = String(query).toLowerCase();
 		const hosts = new Set(searchItems(items, q).map((it) => it.host));
@@ -257,7 +292,22 @@ function quoteRow(q) {
  * one resource is quoted at different prices by different facilitators (cross-venue).
  * Sorted by absolute spread, then spread %.
  */
-export function findArbitrage(items, { minSpreadPct = 0, minProviders = 2, type, query, limit = 100 } = {}) {
+// Results per catalog array and option set; bounded per array.
+const ARB_CACHE = new WeakMap();
+
+export function findArbitrage(items, opts = {}) {
+	const key = JSON.stringify([opts.minSpreadPct ?? 0, opts.minProviders ?? 2, opts.type ?? null, opts.query ?? null, opts.limit ?? 100]);
+	let perItems = ARB_CACHE.get(items);
+	if (!perItems) ARB_CACHE.set(items, (perItems = new Map()));
+	const hit = perItems.get(key);
+	if (hit) return structuredClone(hit);
+	const result = computeArbitrage(items, opts);
+	if (perItems.size >= 64) perItems.delete(perItems.keys().next().value);
+	perItems.set(key, result);
+	return structuredClone(result);
+}
+
+function computeArbitrage(items, { minSpreadPct = 0, minProviders = 2, type, query, limit = 100 } = {}) {
 	let pool = type && type !== 'all' ? items.filter((it) => it.type === type) : items;
 	if (query) pool = searchItems(pool, query);
 	const groups = new Map();
