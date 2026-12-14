@@ -1,0 +1,14 @@
+name: Bug report
+description: Something returns wrong data or fails
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: Tool or route, arguments, and the response }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: What you expected }
+  - type: input
+    id: where
+    attributes: { label: Where, description: "stdio (npx), self-hosted, Worker URL, or three.ws" }
