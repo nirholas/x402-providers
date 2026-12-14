@@ -89,10 +89,10 @@ Cursor: [`.cursor/mcp.json`](.cursor/mcp.json) · VS Code / Copilot: [`.vscode/m
 
 ### ChatGPT, Grok, Claude.ai and other remote-MCP clients
 
-Point the client at a deployment's `/mcp` endpoint (Streamable HTTP, stateless). Deploy your own in one command ([Self-host](#self-host)), then:
+Hosted endpoint, free and rate-limited per IP: **`https://x402-providers.nirholas-api.workers.dev/mcp`** (Streamable HTTP, stateless). Or point the client at your own deployment's `/mcp` ([Self-host](#self-host)).
 
-- **ChatGPT**: enable developer mode, then add a custom connector (MCP) with `https://<your-deployment>/mcp`. For a Custom GPT, import Actions from `https://<your-deployment>/openapi.json`.
-- **Grok (xAI API)**: `tools: [{ "type": "mcp", "server_label": "x402-providers", "server_url": "https://<your-deployment>/mcp" }]`.
+- **ChatGPT**: enable developer mode, then add a custom connector (MCP) with `https://x402-providers.nirholas-api.workers.dev/mcp`. For a Custom GPT, import Actions from `https://x402-providers.nirholas-api.workers.dev/openapi.json`.
+- **Grok (xAI API)**: `tools: [{ "type": "mcp", "server_label": "x402-providers", "server_url": "https://x402-providers.nirholas-api.workers.dev/mcp" }]`.
 - **Claude.ai / Claude API**: add it as a custom connector, or pass it as an `mcp_servers` entry.
 
 ### CLI

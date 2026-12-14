@@ -9,6 +9,12 @@
     "source": "github"
   },
   "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://x402-providers.nirholas-api.workers.dev/mcp"
+    }
+  ],
   "packages": [
     {
       "registryType": "npm",
