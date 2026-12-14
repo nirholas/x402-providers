@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-14)
 
 First standalone release, extracted from [three.ws](https://three.ws/providers).
 

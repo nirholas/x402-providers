@@ -83,7 +83,7 @@
     "doctor": "node bin/cli.js doctor"
   },
   "dependencies": {
-    "@nirholas/agent-api-kit": "^0.3.0"
+    "@nirholas/agent-api-kit": "^0.4.0"
   },
   "publishConfig": {
     "access": "public"
