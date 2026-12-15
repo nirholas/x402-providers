@@ -148,8 +148,9 @@ nirholas-api account.
 Ranked by impact/effort:
 1. Put the generator in a public repo (or in this one under `tools/`) so contributors can regenerate the
    three repos; today shared-core changes must be copied by hand (medium/low).
-2. Port the fixes back to three.ws: explorer link, USD pricing of non-stablecoins, brand-name clusters,
-   ReDoS in network filter, REST limits (high/medium; separate repo).
+2. ~~Port the fixes back to three.ws~~: done 2026-12-15. Pricing was fixed there independently by run D
+   (7e6e8356f); the network-glob ReDoS and receipt explorer link were ported in three.ws fa08e8b. Still only
+   here: brand-name clusters and per-venue quotes in arbitrage (high/medium).
 3. Measured reliability signals (scheduled probes) separate from listing-quality signals (high/high).
 4. Price history across snapshots (medium/medium).
 5. `.d.ts` types (medium/low). 6. Human table output for the CLI (low/low).
