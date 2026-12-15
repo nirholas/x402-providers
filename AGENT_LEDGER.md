@@ -1,5 +1,5 @@
 # x402-providers — agent ledger
-Last run: 2026-12-14 · Status: done for now
+Last run: 2026-12-15 · Status: done for now
 
 ## Project
 
@@ -54,7 +54,18 @@ The generator lives outside the repos (owner's machine, `~/x402-market-gen`); se
 - b7a6b64 **Distribution drafts**: `docs/listings.md` (MCP Registry, Smithery, Glama, PulseMCP, mcp.so,
   awesome lists), `docs/launch-kit.md` (Show HN, thread, Reddit, LinkedIn, PH, article outline),
   `docs/social-preview.png` (1280×640).
-- (this commit) AGENT_LEDGER.md.
+- 695c77f **Released 1.0.0**: agent-api-kit ^0.4.0; `@nirholas/x402-providers@1.0.0` published to npm; GitHub release v1.0.0.
+- 5bf5252 **Hosted**: Worker live at https://x402-providers.nirholas-api.workers.dev (site, REST, `/mcp`, `/v1/tools`,
+  OpenAPI; free, per-IP rate limits, no x402 charging). The three Workers share one KV catalog (namespace
+  `x402-catalog`); only the x402-bazaar Worker runs the 10-minute cron (150 listings per source, to fit the
+  Workers Free CPU limit). server.json lists the endpoint as a streamable-http remote.
+- 127ea13 **1.0.1**: a refresh keeps a failed facilitator's previous listings (`carryOver`, up to
+  `CARRY_OVER_HOURS`=168) instead of dropping them; one retry on 429/503 with Retry-After; Global Privacy
+  Control (`/.well-known/gpc.json`, footer notice, test that no tracker is ever added). Published to npm,
+  redeployed, GitHub release v1.0.1.
+- **GitHub**: Discussions enabled; good-first issues filed (types, stablecoin table, CLI table output in
+  x402-bazaar; full-count profile charts in x402-providers; "N% cheaper" on cards in x402-arbitrage).
+- (latest commit) AGENT_LEDGER.md.
 
 ## Verified
 
@@ -71,6 +82,14 @@ The generator lives outside the repos (owner's machine, `~/x402-market-gen`); se
 - Benchmark, synthetic 70k-listing catalog (`bench.mjs` in the generator folder), quiet machine: before →
   after for a repeat request: providers 528 → 3 ms, arbitrage 871 → 13 ms, search 338 → 60 ms,
   priceContext 386 → 6 ms. First request after a refresh unchanged (~0.5–1.3 s). Heap ~150 MB with caches.
+- Published 1.0.0 from the registry in an empty folder (`npx -y @nirholas/x402-providers@1.0.0` + official MCP SDK stdio
+  client): all three servers listed 5 tools and answered `catalog_status` from a live sweep.
+- Hosted Workers: every route 200 (health, site, llms.txt, OpenAPI, MCP server card, security.txt, REST
+  stats/search/providers/arbitrage), unknown path 404 page, CSP and X-Frame-Options present; remote MCP via
+  the SDK's Streamable HTTP client: every tool answered; tool API get_service, service_context, price_check ok.
+- Cron on Workers Free ran within limits (the Worker itself wrote the 2026-12-15T02:00:51Z snapshot), but
+  Coinbase CDP answered 429 to the Worker, so that refresh dropped every CDP listing (1,028 → 300). That is
+  the bug fixed in 1.0.1; see `test/carry.test.js`.
 - Install links: Cursor install URL and badge 200, Cloudflare deploy button 200, VS Code redirect 302 to
   the `vscode:` scheme (expected).
 
@@ -99,33 +118,30 @@ The generator lives outside the repos (owner's machine, `~/x402-market-gen`); se
 
 ## Awaiting owner
 
-1. **npm publish** (needs npm login as nirholas, 2FA). Every manifest runs `npx -y @nirholas/x402-providers`, so installs
-   fail until this is done:
+1. **MCP Registry** (needs your GitHub login in a browser; the device code from 2026-12-14 expired unused, and
+   the gh OAuth token is rejected by the registry):
    ```sh
-   cd x402-providers && npm ci && npm run check && npm publish --access public
+   mcp-publisher login github        # open https://github.com/login/device, enter the code it prints
+   cd x402-providers && mcp-publisher publish
    ```
-2. **Release tag** after publishing: `git tag v1.0.0 && git push origin v1.0.0 && gh release create v1.0.0 --title "v1.0.0" --notes-file CHANGELOG.md`
-   (set the date in CHANGELOG first).
-3. **MCP Registry** (after npm): `mcp-publisher login github && mcp-publisher publish` (needs GitHub auth).
-4. **Deploy** (Cloudflare account; Workers Free caps an account at 100 scripts):
+2. **Social preview**: GitHub → Settings → General → Social preview → upload `docs/social-preview.png` (no API).
+3. **Bigger, fully fresh hosted catalog**: Coinbase CDP rate-limits Cloudflare egress, so the Worker cron can
+   only refresh PayAI reliably (CDP listings are carried over for up to 7 days). Run the sweep on a timer from
+   any non-Cloudflare machine, e.g. the Oracle VM (my SSH to it was refused by the permission check):
    ```sh
-   npx wrangler kv namespace create CATALOG     # put the id in wrangler.jsonc kv_namespaces
-   npx wrangler deploy
-   npx @nirholas/x402-providers snapshot --kv                     # CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CATALOG_KV_ID
+   # /etc/systemd/system/x402-snapshot.service  (env file holds CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CATALOG_KV_ID)
+   ExecStart=/usr/bin/docker run --rm --env-file /opt/x402/kv.env node:22-alpine npx -y @nirholas/x402-providers snapshot --kv --max-items 1000
+   # x402-snapshot.timer: OnCalendar=*:0/10
    ```
-   Optional: uncomment the ratelimit bindings; set `PAYTO_BASE`/`PAYTO_SOLANA` only if x402 charging is
-   wanted (wallets from `~/x402-wallets/genwallets.mjs`). Or self-host: `docker build -t x402-providers . && docker run -p 8787:8787 x402-providers`.
-5. **Social preview**: GitHub → Settings → General → Social preview → upload `docs/social-preview.png` (no API).
-6. **Discussions** (optional): `gh api -X PATCH repos/nirholas/x402-providers -F has_discussions=true`.
-7. **Good first issues** (drafts; create if wanted):
-   - "Add .d.ts types for the library entry points" (`src/core/*.js`)
-   - "Human-readable table output for CLI tool calls (opt-in flag)" (`bin/cli.js`)
-   - "Add more stablecoins to COMMON_ASSETS as facilitators list them" (`src/core/catalog.js`)
-   - "Show price history once snapshots are kept over time" (ROADMAP)
-   - "Translate the README (zh-CN, es, ja)"
-8. **Directory submissions and launch posts**: `docs/listings.md`, `docs/launch-kit.md` (after 1 and 4).
-9. **FUNDING.yml / Sponsors**: only if you want to accept support.
-10. **GitHub Actions billing**: CI (`.github/workflows/ci.yml`) cannot run until it is fixed.
+   With a 1,000-per-source snapshot, keep an eye on Worker CPU (Free plan); 300 per source was fine.
+4. **x402 charging on the hosted Worker** (off on purpose): set `PAYTO_BASE` / `PAYTO_SOLANA` vars and redeploy.
+5. **Directory submissions and launch posts**: `docs/listings.md`, `docs/launch-kit.md` (npm and hosting are done).
+6. **FUNDING.yml / Sponsors**: only if you want to accept support.
+7. **GitHub Actions billing**: CI (`.github/workflows/ci.yml`) cannot run until it is fixed.
+
+Redeploy (from a clone; the deploy config with the account's KV id is kept out of git):
+`npx wrangler deploy -c wrangler.deploy.json` with `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` for the
+nirholas-api account.
 
 ## Backlog
 
