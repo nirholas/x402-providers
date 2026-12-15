@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.1 (2026-12-15)
+
+- A refresh where one facilitator fails keeps that facilitator's previous listings (up to
+  `CARRY_OVER_HOURS`, default 168) instead of dropping them; the source reports `carried` and
+  `lastOkAt`. Found live: Coinbase CDP answers 429 to Cloudflare Worker egress, and the hosted
+  catalog lost every CDP listing on the next cron run. `snapshot --kv` does the same.
+- Facilitator requests retry once on 429/503, honoring `Retry-After` (capped at 5 s).
+- Global Privacy Control: `/.well-known/gpc.json` and an "Opt-out preference signal honored"
+  footer line when the browser sends it. The site loads no analytics or trackers for anyone; a test
+  keeps it that way.
+- Hosted endpoint (`https://x402-providers.nirholas-api.workers.dev/mcp`) in server.json, README and llms.txt.
+
 ## 1.0.0 (2026-12-14)
 
 First standalone release, extracted from [three.ws](https://three.ws/providers).

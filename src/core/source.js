@@ -6,7 +6,7 @@
 // The live sweep is the fallback that makes a fresh clone work with zero setup; the
 // snapshot paths are what make it scale: a request never fans out to facilitators.
 
-import { buildSnapshot, facilitatorsFromEnv, isSnapshot } from './catalog.js';
+import { buildSnapshot, carryOver, facilitatorsFromEnv, isSnapshot } from './catalog.js';
 
 export const KV_KEY = 'catalog/v1';
 
@@ -79,13 +79,17 @@ export async function getSnapshot(env = {}) {
 /** Sweep facilitators and write the snapshot to KV. Used by the Worker cron. */
 export async function refreshKv(env) {
 	if (!env.CATALOG) throw new Error('CATALOG KV binding is not configured');
-	const snapshot = await buildSnapshot({
+	const fresh = await buildSnapshot({
 		facilitators: facilitatorsFromEnv(env),
 		maxItems: num(env.SNAPSHOT_MAX_ITEMS, 1000),
 		timeoutMs: num(env.FACILITATOR_TIMEOUT_MS, 20000),
 	});
 	// Never overwrite a good snapshot with an outage.
-	if (snapshot.sources.every((s) => !s.ok)) throw new Error('every facilitator failed; keeping the previous snapshot');
+	if (fresh.sources.every((s) => !s.ok)) throw new Error('every facilitator failed; keeping the previous snapshot');
+	// A source that failed this time keeps its previous listings (up to a week old), so
+	// one facilitator rate-limiting the sweeper does not drop its whole catalog.
+	const prev = await env.CATALOG.get(KV_KEY, 'json').catch(() => null);
+	const snapshot = carryOver(fresh, prev, { maxAgeMs: num(env.CARRY_OVER_HOURS, 168) * 3600 * 1000 });
 	await env.CATALOG.put(KV_KEY, JSON.stringify(snapshot));
 	primeSnapshot(snapshot);
 	return { count: snapshot.count, generatedAt: snapshot.generatedAt, sources: snapshot.sources };

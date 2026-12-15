@@ -165,6 +165,7 @@ Hosted deployments use [@nirholas/agent-api-kit](https://github.com/nirholas/age
 | `LIVE_MAX_ITEMS` | 200 Worker / 500 stdio / 1000 serve | Listings per facilitator per type on a live sweep |
 | `SNAPSHOT_MAX_ITEMS` | 1000 | Listings per facilitator per type for the cron sweep |
 | `CATALOG_TTL_SECONDS` | 60 | How long a process reuses a loaded snapshot |
+| `CARRY_OVER_HOURS` | 168 | A refresh keeps a failed facilitator's previous listings this long |
 | `X402_CATALOG_FILE` | (none) | CLI/stdio: read a snapshot file (offline, air-gapped, tests) |
 
 ## Scaling

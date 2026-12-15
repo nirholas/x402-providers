@@ -8,8 +8,8 @@ authors:
 repository-code: "https://github.com/nirholas/x402-providers"
 url: "https://three.ws/providers"
 license: Apache-2.0
-version: 1.0.0
-date-released: 2026-12-14
+version: 1.0.1
+date-released: 2026-12-15
 keywords:
   - x402
   - mcp

@@ -8,7 +8,7 @@
 
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import server from '../src/server.js';
-import { buildSnapshot, facilitatorsFromEnv, sweepFacilitator } from '../src/core/catalog.js';
+import { buildSnapshot, carryOver, facilitatorsFromEnv, sweepFacilitator } from '../src/core/catalog.js';
 import { KV_KEY, primeSnapshot } from '../src/core/source.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -119,9 +119,16 @@ function coerce(tool, args) {
 }
 
 async function snapshot(f) {
-	const s = await buildSnapshot({ facilitators: facilitatorsFromEnv(process.env), maxItems: Number(f.max_items) || 1000 });
+	let s = await buildSnapshot({ facilitators: facilitatorsFromEnv(process.env), maxItems: Number(f.max_items) || 1000 });
+	const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, CATALOG_KV_ID: ns } = process.env;
+	const kvUrl = `https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces/${ns}/values/${encodeURIComponent(KV_KEY)}`;
+	if (f.kv && token && account && ns && s.sources.some((x) => !x.ok)) {
+		// Keep a failed source's previous listings, as the Worker cron does.
+		const prev = await fetch(kvUrl, { headers: { authorization: `Bearer ${token}` } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+		s = carryOver(s, prev);
+	}
 	const body = JSON.stringify(s);
-	for (const src of s.sources) console.error(`${src.ok ? 'ok ' : 'ERR'} ${src.facilitator} ${src.type}: ${src.count}${src.total != null ? ` of ${src.total}` : ''}`);
+	for (const src of s.sources) console.error(`${src.ok ? 'ok ' : 'ERR'} ${src.facilitator} ${src.type}: ${src.count}${src.total != null ? ` of ${src.total}` : ''}${src.carried ? ` (kept ${src.carried} from ${src.lastOkAt})` : ''}`);
 	console.error(`${s.count} listings, ${(body.length / 1e6).toFixed(1)} MB`);
 	if (s.sources.every((x) => !x.ok)) {
 		console.error('every facilitator failed; not writing');
@@ -134,9 +141,8 @@ async function snapshot(f) {
 		renameSync(tmp, f.out);
 	}
 	if (f.kv) {
-		const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, CATALOG_KV_ID: ns } = process.env;
 		if (!token || !account || !ns) throw new Error('--kv needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and CATALOG_KV_ID');
-		const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces/${ns}/values/${encodeURIComponent(KV_KEY)}`, {
+		const r = await fetch(kvUrl, {
 			method: 'PUT',
 			headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
 			body,

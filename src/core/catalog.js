@@ -319,7 +319,22 @@ export function minUsdAtomic(accepts) {
 
 // ---------------------------------------------------------------- fetching
 
-async function fetchJson(url, { timeoutMs = 20000, fetchImpl = fetch, maxBytes = 16 * 1024 * 1024 } = {}) {
+// One retry for rate limiting / brief unavailability, honoring Retry-After (capped).
+const RETRY_STATUS = new Set([429, 503]);
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+async function fetchJson(url, opts = {}) {
+	try {
+		return await fetchJsonOnce(url, opts);
+	} catch (e) {
+		if (!RETRY_STATUS.has(e?.status) || opts.retries === 0) throw e;
+		const wait = Math.min(Math.max(Number(e.retryAfter) || 1, 0.25), 5) * 1000;
+		await sleep(opts.retryDelayMs ?? wait);
+		return fetchJsonOnce(url, opts);
+	}
+}
+
+async function fetchJsonOnce(url, { timeoutMs = 20000, fetchImpl = fetch, maxBytes = 16 * 1024 * 1024 } = {}) {
 	const ctrl = new AbortController();
 	const t = setTimeout(() => ctrl.abort(), timeoutMs);
 	try {
@@ -330,7 +345,7 @@ async function fetchJson(url, { timeoutMs = 20000, fetchImpl = fetch, maxBytes =
 		});
 		if (!r.ok) {
 			const body = await r.text().catch(() => '');
-			throw Object.assign(new Error(`HTTP ${r.status} from ${hostOf(url)}: ${body.slice(0, 160)}`), { status: r.status });
+			throw Object.assign(new Error(`HTTP ${r.status} from ${hostOf(url)}: ${body.slice(0, 160)}`), { status: r.status, retryAfter: r.headers.get('retry-after') });
 		}
 		const len = Number(r.headers.get('content-length') || 0);
 		if (len > maxBytes) throw new Error(`response from ${hostOf(url)} is ${len} bytes, over the ${maxBytes} cap`);
@@ -448,6 +463,44 @@ export async function buildSnapshot({ facilitators = [...KNOWN_FACILITATORS], ty
 	});
 	const items = mergeItems(lists);
 	return { schema: SNAPSHOT_SCHEMA, generatedAt: now().toISOString(), facilitators, maxItemsPerSource: maxItems, sources, errors, count: items.length, items };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Keep a failed source's listings from the previous snapshot instead of dropping them.
+ * For each (facilitator, type) that failed in `next`, listings of that type that the
+ * previous snapshot had from that facilitator are merged back in, carrying only that
+ * facilitator's quote. The source records how many were carried and when it last
+ * answered (`lastOkAt`); after `maxAgeMs` (default 7 days) they are dropped.
+ * Returns a new snapshot; neither input is modified.
+ */
+export function carryOver(next, prev, { maxAgeMs = 7 * DAY_MS, now = Date.now() } = {}) {
+	if (!isSnapshot(next) || !isSnapshot(prev)) return next;
+	const prevSource = (f, type) => (prev.sources || []).find((s) => s.facilitator === f && s.type === type);
+	const strip = (u) => String(u || '').replace(/\/+$/, '');
+	const carried = [];
+	const sources = next.sources.map((s) => {
+		if (s.ok) return s;
+		const ps = prevSource(s.facilitator, s.type);
+		if (!ps) return s;
+		const lastOkAt = ps.ok ? prev.generatedAt : ps.lastOkAt;
+		if (!lastOkAt || now - Date.parse(lastOkAt) > maxAgeMs) return s;
+		const fac = strip(s.facilitator);
+		const mine = [];
+		for (const it of prev.items) {
+			if (it.type !== s.type) continue;
+			const quote = (it.listedBy || []).find((q) => strip(q.facilitator) === fac);
+			if (!quote) continue;
+			mine.push({ ...it, facilitator: fac, listedBy: [{ ...quote }], tags: [...(it.tags || [])] });
+		}
+		carried.push(mine);
+		return { ...s, carried: mine.length, lastOkAt };
+	});
+	if (!carried.length) return next;
+	const fresh = next.items.map((it) => ({ ...it, listedBy: it.listedBy.map((q) => ({ ...q })) }));
+	const items = mergeItems([fresh, ...carried]);
+	return { ...next, sources, count: items.length, items };
 }
 
 export function isSnapshot(s) {
